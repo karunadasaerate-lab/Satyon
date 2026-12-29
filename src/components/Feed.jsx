@@ -59,10 +59,17 @@ function PostCard({ post, user, onViewProcess, onAuthRequired }) {
       </div>
       <h2 className="font-serif text-3xl leading-tight sm:text-4xl">{post.title}</h2>
       <div className="my-4 flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9e0d4] bg-[#f0f3ed] px-2.5 py-1 text-[10px] font-semibold text-[#40553b] sm:text-[11px]">
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-moss" />
-          Typed by hand over {formatDuration(post.typing_seconds)} • {post.edit_count} edits
-        </span>
+        {post.source_type === "google_docs" ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9e0d4] bg-[#f0f3ed] px-2.5 py-1 text-[10px] font-semibold text-[#40553b] sm:text-[11px]">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-moss" />
+            Imported from Google Docs · {post.revision_count} revisions
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9e0d4] bg-[#f0f3ed] px-2.5 py-1 text-[10px] font-semibold text-[#40553b] sm:text-[11px]">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-moss" />
+            Typed by hand over {formatDuration(post.typing_seconds)} • {post.edit_count} edits
+          </span>
+        )}
       </div>
       <div className="reading-copy mt-5 font-serif text-base leading-8 text-[#30302f] sm:text-lg sm:leading-9">
         {visibleBody}
@@ -119,7 +126,7 @@ export default function Feed({ user, refreshToken, onAuthRequired }) {
     setError("");
     const { data, error: fetchError } = await supabase
       .from("posts")
-      .select("id, author_id, title, body, typing_seconds, edit_count, snapshots, created_at, profiles(username), reactions(id, user_id, reaction_type)")
+      .select("id, author_id, title, body, typing_seconds, edit_count, snapshots, source_type, revision_count, created_at, profiles(username), reactions(id, user_id, reaction_type)")
       .order("created_at", { ascending: false });
 
     if (fetchError) {
@@ -144,9 +151,9 @@ export default function Feed({ user, refreshToken, onAuthRequired }) {
   return (
     <main className="mx-auto max-w-3xl px-5 pb-20 pt-9 sm:px-8 sm:pt-14">
       <section className="mb-10 border-b border-line pb-8 sm:mb-12">
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-moss sm:text-xs">A human-only writing space</p>
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-moss sm:text-xs">A space for writing with care</p>
         <h1 className="max-w-2xl font-serif text-4xl leading-[1.08] sm:text-6xl">Thoughts worth taking your time with.</h1>
-        <p className="mt-4 max-w-xl text-sm leading-6 text-muted sm:text-base">Essays written here, one keystroke at a time. Read slowly. Respond thoughtfully.</p>
+        <p className="mt-4 max-w-xl text-sm leading-6 text-muted sm:text-base">Essays composed here or imported with verified Google Docs revision history. Read slowly. Respond thoughtfully.</p>
       </section>
       {notice && (
         <div className="mb-4 flex items-center justify-between rounded-md border border-line bg-white px-4 py-3 text-sm" role="alert">
@@ -179,7 +186,7 @@ export default function Feed({ user, refreshToken, onAuthRequired }) {
           <p className="mt-2 text-sm text-muted">Be the first to leave a thought here.</p>
         </div>
       )}
-      {selectedPost && <ProcessModal onClose={() => setSelectedPost(null)} post={selectedPost} />}
+      {selectedPost && <ProcessModal key={selectedPost.id} onClose={() => setSelectedPost(null)} post={selectedPost} />}
     </main>
   );
 }

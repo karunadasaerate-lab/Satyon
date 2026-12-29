@@ -1,6 +1,6 @@
 # Satyon.
 
-Satyon. is a small, human-only social writing space. Essays are composed in the app, with paste and dropped text blocked; active writing time, edits, and draft snapshots are saved alongside each post.
+Satyon. is a small social writing space. Essays can be composed in the app, with paste and dropped text blocked while active writing time, edits, and draft snapshots are saved, or imported from Google Docs after verifying its multi-revision history.
 
 ## Setup
 
@@ -14,3 +14,5 @@ Satyon. is a small, human-only social writing space. Essays are composed in the 
 5. **Deploy to Vercel:** import this project into Vercel, add both environment variables to the project settings, and deploy. Vercel detects Vite automatically.
 
 Email confirmation can be enabled in Supabase Authentication settings. On signup, the database trigger creates the user's profile from the chosen username.
+
+To enable verified Google Docs imports, enable Google as an OAuth provider in Supabase Authentication, configure its Google client credentials and redirect URLs, and enable the Google Drive API for that Google Cloud project. Apply the updated `supabase_schema.sql` to add import metadata and allow imported posts to store zero manual typing seconds. Imports require the Google Drive read-only scope and at least two distinct saved document revisions; the editor fetches and samples genuine revision text before enabling publication.

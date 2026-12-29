@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { supabase } from "../supabaseClient";
+import { fetchGoogleDocRevisions } from "../lib/googleDriveRevisions";
 
 function wordCount(value) {
   return value.trim() ? value.trim().split(/\s+/).length : 0;
@@ -10,14 +11,18 @@ function formatDuration(seconds) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
+export default function Editor({ user, providerToken, onClose, onPublished, onAuthRequired }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [documentUrl, setDocumentUrl] = useState("");
+  const [importedSnapshots, setImportedSnapshots] = useState(null);
+  const [revisionCount, setRevisionCount] = useState(0);
   const [activeSeconds, setActiveSeconds] = useState(0);
   const [editCount, setEditCount] = useState(0);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const startedRef = useRef(false);
   const lastActivityRef = useRef(0);
   const lastTickRef = useRef(0);
@@ -26,6 +31,7 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
   const nextSnapshotAtRef = useRef(45);
   const draftRef = useRef({ title, body });
   const toastTimeoutRef = useRef(null);
+  const autoImportStartedRef = useRef(false);
 
   draftRef.current = { title, body };
 
@@ -56,6 +62,15 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
       window.clearTimeout(toastTimeoutRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const pendingUrl = window.sessionStorage.getItem("satyon.pendingGoogleDoc");
+    if (!providerToken || !pendingUrl || autoImportStartedRef.current) return;
+    autoImportStartedRef.current = true;
+    window.sessionStorage.removeItem("satyon.pendingGoogleDoc");
+    setDocumentUrl(pendingUrl);
+    importGoogleDoc(pendingUrl, providerToken);
+  }, [providerToken]);
 
   function recordActivity() {
     const now = Date.now();
@@ -95,6 +110,80 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
     }
   }
 
+  async function importGoogleDoc(url = documentUrl, existingToken = providerToken) {
+    setError("");
+    if (!url.trim()) {
+      setError("Enter a Google Docs link to import.");
+      return;
+    }
+
+    let token = existingToken;
+    if (!token) {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) {
+        setError(sessionError.message || "Could not check your Google Drive connection.");
+        return;
+      }
+      token = data.session?.provider_token;
+    }
+
+    if (!token) {
+      window.sessionStorage.setItem("satyon.pendingGoogleDoc", url.trim());
+      try {
+        const { error: oauthError } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            scopes: "https://www.googleapis.com/auth/drive.readonly",
+            redirectTo: window.location.origin,
+          },
+        });
+        if (oauthError) throw oauthError;
+      } catch (oauthError) {
+        window.sessionStorage.removeItem("satyon.pendingGoogleDoc");
+        setError(oauthError.message || "Could not connect Google Drive. Please try again.");
+      }
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const imported = await fetchGoogleDocRevisions(url.trim(), token);
+      setTitle(imported.title.slice(0, 180));
+      setBody(imported.body);
+      setImportedSnapshots(imported.snapshots);
+      setRevisionCount(imported.revisionCount);
+      startedRef.current = false;
+      lastActivityRef.current = 0;
+      lastTickRef.current = Date.now();
+      activeMillisecondsRef.current = 0;
+      snapshotsRef.current = [];
+      nextSnapshotAtRef.current = 45;
+      setActiveSeconds(0);
+      setEditCount(0);
+    } catch (importError) {
+      console.error("Could not import verified Google Docs history:", importError);
+      setError(importError.message || "The Google Doc could not be imported.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  function startManualDraft() {
+    setImportedSnapshots(null);
+    setRevisionCount(0);
+    setTitle("");
+    setBody("");
+    startedRef.current = false;
+    lastActivityRef.current = 0;
+    lastTickRef.current = Date.now();
+    activeMillisecondsRef.current = 0;
+    snapshotsRef.current = [];
+    nextSnapshotAtRef.current = 45;
+    setActiveSeconds(0);
+    setEditCount(0);
+    setError("");
+  }
+
   async function publish(event) {
     event.preventDefault();
     setError("");
@@ -103,17 +192,19 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
       onAuthRequired();
       return;
     }
-    if (activeSeconds < 30 || wordCount(body) < 20) return;
-    captureSnapshot(true);
+    if (!importedSnapshots && (activeSeconds < 30 || wordCount(body) < 20)) return;
+    if (!importedSnapshots) captureSnapshot(true);
     setPublishing(true);
     try {
       const { error: insertError } = await supabase.from("posts").insert({
         author_id: user.id,
         title: title.trim(),
         body: body.trim(),
-        typing_seconds: activeSeconds,
-        edit_count: editCount,
-        snapshots: snapshotsRef.current,
+        typing_seconds: importedSnapshots ? 0 : activeSeconds,
+        edit_count: importedSnapshots ? 0 : editCount,
+        snapshots: importedSnapshots || snapshotsRef.current,
+        source_type: importedSnapshots ? "google_docs" : "manual",
+        revision_count: importedSnapshots ? revisionCount : 0,
       });
       if (insertError) throw insertError;
       onPublished();
@@ -130,27 +221,58 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
   return (
     <div className="fixed inset-0 z-40 overflow-y-auto bg-paper">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:flex-nowrap sm:gap-4 sm:px-8">
           <div>
             <p className="font-serif text-xl">Satyon.</p>
             <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted">The writing room</p>
           </div>
-          <button
-            aria-label="Close editor"
-            className="rounded-full border border-line p-2 text-muted hover:bg-white hover:text-ink"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <input
+              aria-label="Google Docs URL"
+              className="min-w-0 flex-1 rounded-md border border-line bg-white px-2.5 py-2 text-xs outline-none focus:border-moss sm:w-56 sm:flex-none"
+              onChange={(event) => setDocumentUrl(event.target.value)}
+              placeholder="Google Docs link"
+              value={documentUrl}
+            />
+            <button
+              aria-label="Import from Google Docs"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-2 text-xs font-semibold text-ink transition hover:bg-white disabled:opacity-50 sm:px-3"
+              disabled={importing}
+              onClick={() => importGoogleDoc()}
+              title="Import from Google Docs"
+              type="button"
+            >
+              <FileText size={14} />
+              <span className="hidden sm:inline">{importing ? "Importing…" : "Import from Google Docs"}</span>
+              <span className="sm:hidden">{importing ? "Importing…" : "Import"}</span>
+            </button>
+            <button
+              aria-label="Close editor"
+              className="rounded-full border border-line p-2 text-muted hover:bg-white hover:text-ink"
+              onClick={onClose}
+              type="button"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
       </header>
       <form className="mx-auto max-w-4xl px-5 pb-36 pt-10 sm:px-8 sm:pt-16" id="essay-form" onSubmit={publish}>
-        <p className="mb-5 text-xs font-semibold uppercase tracking-[0.18em] text-moss">An essay, written here</p>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-moss">
+            {importedSnapshots ? `Verified Google Docs · ${revisionCount} revisions` : "An essay, written here"}
+          </p>
+          {importedSnapshots && (
+            <button className="text-xs font-semibold text-muted underline underline-offset-4 hover:text-ink" onClick={startManualDraft} type="button">
+              Start a manual draft
+            </button>
+          )}
+        </div>
         <input
           aria-label="Essay title"
           className="w-full border-0 bg-transparent font-serif text-3xl leading-tight outline-none placeholder:text-[#b5b1aa] sm:text-5xl"
           maxLength={180}
+          readOnly={Boolean(importedSnapshots)}
           onChange={(event) => {
             recordActivity();
             setTitle(event.target.value);
@@ -167,6 +289,7 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
         <textarea
           aria-label="Essay text"
           className="reading-copy min-h-[48vh] w-full resize-y border-0 bg-transparent font-serif text-lg leading-8 outline-none placeholder:text-[#b5b1aa] sm:text-xl sm:leading-9"
+          readOnly={Boolean(importedSnapshots)}
           onChange={(event) => {
             recordActivity();
             setBody(event.target.value);
@@ -189,13 +312,19 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
       <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-medium text-muted sm:gap-x-6 sm:text-xs">
-            <span><strong className="text-ink">{formatDuration(activeSeconds)}</strong> active</span>
-            <span><strong className="text-ink">{editCount}</strong> edits</span>
+            {importedSnapshots ? (
+              <span><strong className="text-ink">{revisionCount}</strong> verified revisions</span>
+            ) : (
+              <>
+                <span><strong className="text-ink">{formatDuration(activeSeconds)}</strong> active</span>
+                <span><strong className="text-ink">{editCount}</strong> edits</span>
+              </>
+            )}
             <span><strong className="text-ink">{words}</strong> words</span>
           </div>
           <button
             className="rounded-md bg-ink px-4 py-2.5 text-xs font-semibold text-paper transition hover:bg-moss disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-            disabled={publishing || activeSeconds < 30 || words < 20 || !title.trim()}
+            disabled={publishing || !title.trim() || !body.trim() || (!importedSnapshots && (activeSeconds < 30 || words < 20))}
             form="essay-form"
             onClick={(event) => {
               if (!user) {
@@ -209,7 +338,7 @@ export default function Editor({ user, onClose, onPublished, onAuthRequired }) {
             {publishing ? "Publishing…" : "Publish Essay"}
           </button>
         </div>
-        {(activeSeconds < 30 || words < 20) && (
+        {!importedSnapshots && (activeSeconds < 30 || words < 20) && (
           <p className="pb-2 text-center text-[10px] text-muted sm:text-xs">
             {activeSeconds < 30 ? `${30 - activeSeconds}s of active writing` : "20 words"} needed to publish
           </p>

@@ -12,11 +12,33 @@ create table if not exists public.posts (
   author_id uuid not null references public.profiles (id) on delete cascade,
   title text not null,
   body text not null,
-  typing_seconds integer not null check (typing_seconds >= 30),
+  typing_seconds integer not null check (typing_seconds >= 0),
   edit_count integer not null default 0,
   snapshots jsonb not null default '[]'::jsonb,
-  created_at timestamptz not null default now()
+  source_type text not null default 'manual' check (source_type in ('manual', 'google_docs')),
+  revision_count integer not null default 0 check (revision_count >= 0),
+  created_at timestamptz not null default now(),
+  constraint posts_source_revision_count_check check (
+    (source_type = 'manual' and revision_count = 0 and typing_seconds >= 30)
+    or (source_type = 'google_docs' and revision_count >= 2 and typing_seconds >= 0)
+  )
 );
+
+alter table public.posts drop constraint if exists posts_typing_seconds_check;
+alter table public.posts
+  add constraint posts_typing_seconds_check check (typing_seconds >= 0);
+alter table public.posts
+  add column if not exists source_type text not null default 'manual'
+    check (source_type in ('manual', 'google_docs'));
+alter table public.posts
+  add column if not exists revision_count integer not null default 0
+    check (revision_count >= 0);
+alter table public.posts drop constraint if exists posts_source_revision_count_check;
+alter table public.posts
+  add constraint posts_source_revision_count_check check (
+    (source_type = 'manual' and revision_count = 0 and typing_seconds >= 30)
+    or (source_type = 'google_docs' and revision_count >= 2 and typing_seconds >= 0)
+  );
 
 create table if not exists public.reactions (
   id uuid primary key default gen_random_uuid(),
@@ -108,9 +130,18 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  generated_username text;
 begin
+  generated_username := coalesce(
+    nullif(trim(new.raw_user_meta_data ->> 'username'), ''),
+    nullif(trim(new.raw_user_meta_data ->> 'user_name'), ''),
+    nullif(trim(new.raw_user_meta_data ->> 'name'), '') || '-' || substr(new.id::text, 1, 8),
+    split_part(new.email, '@', 1) || '-' || substr(new.id::text, 1, 8),
+    'writer-' || substr(new.id::text, 1, 8)
+  );
   insert into public.profiles (id, username)
-  values (new.id, trim(new.raw_user_meta_data ->> 'username'));
+  values (new.id, generated_username);
   return new;
 end;
 $$;

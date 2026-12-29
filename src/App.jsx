@@ -7,6 +7,7 @@ import { supabase } from "./supabaseClient";
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [providerToken, setProviderToken] = useState(null);
   const [username, setUsername] = useState("");
   const [authOpen, setAuthOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -16,11 +17,22 @@ export default function App() {
     let active = true;
     supabase.auth.getSession().then(({ data, error }) => {
       if (error) console.error("Could not restore the Supabase session:", error);
-      if (active) setUser(data?.session?.user || null);
+      if (active) {
+        const session = data?.session;
+        setUser(session?.user || null);
+        setProviderToken(session?.provider_token || null);
+        if (session && window.sessionStorage.getItem("satyon.pendingGoogleDoc")) {
+          setEditorOpen(true);
+        }
+      }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user || null);
+      setProviderToken(session?.provider_token || null);
+      if (session && window.sessionStorage.getItem("satyon.pendingGoogleDoc")) {
+        setEditorOpen(true);
+      }
     });
 
     return () => {
@@ -122,6 +134,7 @@ export default function App() {
           onAuthRequired={() => setAuthOpen(true)}
           onClose={() => setEditorOpen(false)}
           onPublished={() => setRefreshToken((token) => token + 1)}
+          providerToken={providerToken}
           user={user}
         />
       )}

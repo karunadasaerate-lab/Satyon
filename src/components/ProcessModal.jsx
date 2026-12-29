@@ -28,8 +28,12 @@ export default function ProcessModal({ post, onClose }) {
       >
         <header className="flex items-start justify-between border-b border-line px-5 py-4 sm:px-7">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-moss">Draft, in sequence</p>
-            <h2 className="mt-1 font-serif text-2xl" id="process-heading">The writing process</h2>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-moss">
+              {post.source_type === "google_docs" ? "Revision history" : "Draft, in sequence"}
+            </p>
+            <h2 className="mt-1 font-serif text-2xl" id="process-heading">
+              {post.source_type === "google_docs" ? "Google Docs revisions" : "The writing process"}
+            </h2>
           </div>
           <button aria-label="Close process history" className="rounded-full p-2 text-muted hover:bg-line/60" onClick={onClose} type="button">
             <X size={18} />
@@ -38,8 +42,12 @@ export default function ProcessModal({ post, onClose }) {
         {snapshots.length ? (
           <>
             <div className="flex items-center justify-between px-5 pt-5 text-xs text-muted sm:px-7">
-              <span>Draft {index + 1} of {snapshots.length}</span>
-              <span className="font-semibold text-ink">{formatTimestamp(Number(snapshot?.timestamp_sec) || 0)} active</span>
+              <span>{post.source_type === "google_docs" ? `Revision ${index + 1} of ${snapshots.length}` : `Draft ${index + 1} of ${snapshots.length}`}</span>
+              <span className="font-semibold text-ink">
+                {post.source_type === "google_docs" && snapshot?.revision_time
+                  ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(snapshot.revision_time))
+                  : `${formatTimestamp(Number(snapshot?.timestamp_sec) || 0)} active`}
+              </span>
             </div>
             <div className="px-5 py-4 sm:px-7">
               <input
