@@ -69,7 +69,10 @@ export default function App() {
     <div className="min-h-screen bg-paper text-ink">
       <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur">
         <nav aria-label="Main navigation" className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5 sm:px-8">
-          <a className="font-serif text-xl tracking-tight sm:text-2xl" href="/">Satyon<span className="text-moss">.</span></a>
+          <a className="flex items-center gap-2 font-serif text-xl tracking-tight sm:text-2xl" href="/">
+            <img alt="" aria-hidden="true" className="h-7 w-7 rounded-md object-cover" src="/logo.png" />
+            <span>Satyon<span className="text-moss">.</span></span>
+          </a>
           <div className="flex items-center gap-2 sm:gap-4">
             <button
               className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-2 text-xs font-semibold text-paper transition hover:bg-moss sm:px-4 sm:text-sm"
